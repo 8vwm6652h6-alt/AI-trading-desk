@@ -444,8 +444,9 @@
           : s.open_positions.map((p) => {
               const cls = p.unrealized_usd >= 0 ? "c-green" : "c-rose";
               const stTag = p.timeout_extended ? '<span class="tag cyan">0.65R延長</span>' : (p.trail_active ? '<span class="tag ok">追蹤中</span>' : '<span class="tag">持有</span>');
+              const pyrTag = p.is_pyramid ? ' <span class="tag amber">加倉</span>' : "";
               return `<tr>
-                <td style="font-weight:700;">${p.symbol}</td>
+                <td style="font-weight:700;">${p.symbol}${pyrTag}</td>
                 <td>${p.strategy_id}</td>
                 <td><span class="dir-pill ${p.direction === "LONG" ? "dir-long" : "dir-short"}">${p.direction === "LONG" ? "多" : "空"}</span></td>
                 <td class="r">${fmtPx(p.entry_price)}</td>
