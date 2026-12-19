@@ -286,9 +286,17 @@
 
     function fmtTw(ms) {
       if (!ms) return "—";
-      const d = new Date(ms);
+      const d = new Date(Number(ms) + 8 * 3600 * 1000);
       const p = (x) => String(x).padStart(2, "0");
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+    }
+
+    function fmtUtcStrToTw(s) {
+      if (!s) return "—";
+      const m = String(s).trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))? UTC$/);
+      if (!m) return String(s);
+      const utcMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0));
+      return fmtTw(utcMs);
     }
 
     function renderEquitySvg(s) {
@@ -450,7 +458,7 @@
       } else if (activeTab === "CLOSED") {
         $("tbl-title").textContent = "近期已平倉交易明細";
         $("tbl-note").textContent = `最近 ${s.closed_trades.length} 筆`;
-        $("main-thead").innerHTML = "<tr><th>#</th><th>標的</th><th>向</th><th>時間</th><th class='r'>持倉</th><th class='r'>淨盈(U)</th><th class='r'>R</th><th>原因</th></tr>";
+        $("main-thead").innerHTML = "<tr><th>#</th><th>標的</th><th>向</th><th>時間 (UTC+8)</th><th class='r'>持倉</th><th class='r'>淨盈(U)</th><th class='r'>R</th><th>原因</th></tr>";
         $("main-tbody").innerHTML = s.closed_trades.length === 0
           ? '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px;">尚無已平倉紀錄</td></tr>'
           : s.closed_trades.map((t) => {
@@ -469,7 +477,7 @@
       } else {
         $("tbl-title").textContent = "指令與風控流水";
         $("tbl-note").textContent = "最近 60 筆事件（已脫敏）";
-        $("main-thead").innerHTML = "<tr><th>時間 (UTC)</th><th>事件</th><th>標的</th><th>向</th><th>原因</th></tr>";
+        $("main-thead").innerHTML = "<tr><th>時間 (UTC+8)</th><th>事件</th><th>標的</th><th>向</th><th>原因</th></tr>";
         $("main-tbody").innerHTML = s.events.length === 0
           ? '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:22px;">目前掛機運行平穩，尚無事件</td></tr>'
           : s.events.map((e) => {
@@ -477,12 +485,13 @@
               if (e.event === "ENTRY" || e.event === "EXIT") tc = "tag ok";
               else if (e.event === "RISK_REJECT" || e.event === "AUDIT_REJECT") tc = "tag amber";
               else if (e.event === "ANOMALY_BLOCK" || e.event === "ORDER_ERROR") tc = "tag bad";
+              const detail = e.reason || (e.event === "SL_UPDATE" && e.old_sl !== undefined ? `SL ${e.old_sl} → ${e.new_sl}` : (e.pnl_r !== undefined ? `${e.pnl_r}R` : "—"));
               return `<tr>
-                <td style="color:var(--muted);">${e.ts || "—"}</td>
+                <td style="color:var(--muted);">${e.ts_tw || fmtUtcStrToTw(e.ts)}</td>
                 <td><span class="${tc}">${e.event}</span></td>
                 <td>${e.symbol || "—"} · ${e.strategy_id || "—"}</td>
                 <td>${e.direction || "—"}</td>
-                <td>${e.reason || (e.pnl_r !== undefined ? `${e.pnl_r}R` : "—")}</td>
+                <td>${detail}</td>
               </tr>`;
             }).join("");
       }

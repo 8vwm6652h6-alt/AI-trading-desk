@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-trading-pwa-v1";
+const CACHE_NAME = "ai-trading-pwa-v2";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
