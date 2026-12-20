@@ -246,6 +246,18 @@
           <div class="kpi-sub mono" id="c-peak-sub">—</div>
         </div>
       </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div class="tabs mono" id="curve-tf-tabs" style="overflow-x:auto;max-width:100%;">
+          <button class="tab-btn" data-tf="1h">1H</button>
+          <button class="tab-btn" data-tf="4h">4H</button>
+          <button class="tab-btn" data-tf="1d">1D</button>
+          <button class="tab-btn" data-tf="1w">1W</button>
+          <button class="tab-btn" data-tf="1m">1M</button>
+          <button class="tab-btn" data-tf="1y">1Y</button>
+          <button class="tab-btn active" data-tf="all">ALL</button>
+        </div>
+        <span class="tag cyan mono" id="curve-badge">+0.00% (+0 U)</span>
+      </div>
       <div class="svg-wrap" id="chart-wrap"></div>
     </div>
 
@@ -261,6 +273,32 @@
     let currentState = null;
     let activeTab = "POS";
     let tabUserPicked = false;
+    let activeCurveTf = "all";
+    const CURVE_TF_MS = {
+      "1h": 3_600_000,
+      "4h": 4 * 3_600_000,
+      "1d": 86_400_000,
+      "1w": 7 * 86_400_000,
+      "1m": 30 * 86_400_000,
+      "1y": 365 * 86_400_000,
+      "all": null,
+    };
+    const CURVE_TF_LABEL = {
+      "1h": "近 1H",
+      "4h": "近 4H",
+      "1d": "近 1D",
+      "1w": "近 1W",
+      "1m": "近 1M",
+      "1y": "近 1Y",
+      "all": "全部時間",
+    };
+
+    function fmtAxisTw(tsMs, tf, spanMs) {
+      const tw = fmtTw(tsMs);
+      if (tf === "1h" || tf === "4h") return tw.slice(11, 16);
+      if (spanMs >= 30 * 86_400_000 || tf === "1y") return tw.slice(0, 10);
+      return tw.slice(5, 16);
+    }
 
     function toast(msg) {
       const el = $("toast");
@@ -301,25 +339,77 @@
 
     function renderEquitySvg(s) {
       const wrap = $("chart-wrap");
-      const hist = s.equity_history || [];
-      if (hist.length === 0) {
+      const fullHist = s.equity_history || [];
+      if (fullHist.length === 0) {
         wrap.innerHTML = '<div style="color:var(--muted);padding:90px 0;text-align:center;">等待淨值紀錄同步…</div>';
         return;
       }
+
+      document.querySelectorAll("#curve-tf-tabs .tab-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tf === activeCurveTf);
+      });
+
+      const winMs = CURVE_TF_MS[activeCurveTf];
+      const latestTs = Number(fullHist[fullHist.length - 1].ts_ms || s.server_ts_ms || 0);
+      let hist = fullHist;
+      if (winMs !== null) {
+        const cutoff = latestTs - winMs;
+        const firstIdx = fullHist.findIndex((p) => Number(p.ts_ms || 0) >= cutoff);
+        if (firstIdx < 0) {
+          hist = [fullHist[fullHist.length - 1]];
+        } else {
+          const startIdx = firstIdx > 0 ? firstIdx - 1 : 0;
+          hist = fullHist.slice(startIdx);
+        }
+      }
+
       const pts = hist.length === 1 ? [hist[0], hist[0]] : hist;
       const mtmVals = pts.map((p) => Number(p.equity || s.mtm_equity));
       const realVals = pts.map((p) => Number(p.realized_equity !== undefined ? p.realized_equity : p.equity));
-      const base = Number(s.initial_equity || mtmVals[0] || 5000);
+      const tsVals = pts.map((p) => Number(p.ts_ms || latestTs));
+      const minTs = tsVals[0];
+      const maxTs = tsVals[tsVals.length - 1];
+      const spanMs = Math.max(0, maxTs - minTs);
+
+      const isAll = activeCurveTf === "all";
+      const base = isAll ? Number(s.initial_equity || mtmVals[0] || 5000) : Number(mtmVals[0] || s.initial_equity || 5000);
+      const lastMtm = mtmVals[mtmVals.length - 1];
+      const lastReal = realVals[realVals.length - 1];
+      const deltaU = lastMtm - base;
+      const deltaPct = base > 0 ? (deltaU / base * 100) : 0;
+      const sign = deltaU >= 0 ? "+" : "";
+      const tfLabel = CURVE_TF_LABEL[activeCurveTf] || "全部時間";
+      const badgeEl = $("curve-badge");
+      if (badgeEl) {
+        badgeEl.textContent = `${tfLabel} ${sign}${deltaPct.toFixed(2)}% (${fmtU(deltaU, true)})`;
+        badgeEl.className = "tag mono " + (deltaU >= 0 ? "cyan" : "");
+        if (deltaU < 0) {
+          badgeEl.style.color = "#fb7185";
+          badgeEl.style.borderColor = "rgba(244,63,94,0.45)";
+          badgeEl.style.background = "rgba(244,63,94,0.12)";
+        } else {
+          badgeEl.style.color = "";
+          badgeEl.style.borderColor = "";
+          badgeEl.style.background = "";
+        }
+      }
+      $("curve-sub").textContent = isAll
+        ? `${Math.round(base).toLocaleString("en-US")} U 起步 · 綠實線 MTM，藍虛線已實現餘額`
+        : `${tfLabel} 起點 ${Math.round(base).toLocaleString("en-US")} U · ${fmtTw(minTs).slice(5)} → ${fmtTw(maxTs).slice(5)} (UTC+8)`;
+
       const allVals = [...mtmVals, ...realVals, base];
       const rawMin = Math.min(...allVals);
       const rawMax = Math.max(...allVals);
-      const span = Math.max(rawMax - rawMin, base * 0.04, 100);
+      const minSpan = isAll ? Math.max(base * 0.04, 100) : Math.max(base * 0.005, 25);
+      const span = Math.max(rawMax - rawMin, minSpan);
       const lo = rawMin - span * 0.25;
       const hi = rawMax + span * 0.25;
 
       const W = 720, H = 230, L = 16, R = 74, T = 24, B = 24;
       const cw = W - L - R, ch = H - T - B;
-      const xOf = (i) => L + (i / Math.max(pts.length - 1, 1)) * cw;
+      const xOf = (i) => spanMs > 0
+        ? L + ((tsVals[i] - minTs) / spanMs) * cw
+        : L + (i / Math.max(pts.length - 1, 1)) * cw;
       const yOf = (v) => T + (1 - (v - lo) / Math.max(hi - lo, 1e-9)) * ch;
 
       const mtmCoords = mtmVals.map((v, i) => [xOf(i), yOf(v)]);
@@ -334,8 +424,6 @@
       const peakVal = mtmVals[peakIdx];
       const [lx, ly] = mtmCoords[mtmCoords.length - 1];
       const [rx, ry] = realCoords[realCoords.length - 1];
-      const lastMtm = mtmVals[mtmVals.length - 1];
-      const lastReal = realVals[realVals.length - 1];
       const baseY = yOf(base);
 
       const gridLines = [0, 0.33, 0.66, 1].map((frac) => {
@@ -345,9 +433,12 @@
                 <text x="${W - R + 8}" y="${(y + 4).toFixed(1)}" fill="#64748b" font-size="11">${Math.round(val).toLocaleString("en-US")}</text>`;
       }).join("");
 
-      const xLabels = [0, pts.length - 1].map((idx, pos) => {
-        const anchor = pos === 0 ? "start" : "end";
-        return `<text x="${xOf(idx).toFixed(1)}" y="${H - 5}" fill="#64748b" font-size="11" text-anchor="${anchor}">${fmtTw(pts[idx].ts_ms).slice(5)}</text>`;
+      const xFracs = spanMs > 0 ? [0, 0.25, 0.5, 0.75, 1] : [0, 1];
+      const xLabels = xFracs.map((frac, pos) => {
+        const anchor = pos === 0 ? "start" : (pos === xFracs.length - 1 ? "end" : "middle");
+        const x = L + frac * cw;
+        const lblTs = minTs + frac * spanMs;
+        return `<text x="${x.toFixed(1)}" y="${H - 5}" fill="#64748b" font-size="10.5" text-anchor="${anchor}">${fmtAxisTw(lblTs, activeCurveTf, spanMs)}</text>`;
       }).join("");
 
       const realLabelY = Math.abs(ly - ry) < 20 ? (ry <= ly ? ry - 12 : ly + 18) : ry;
@@ -440,7 +531,7 @@
         $("tbl-note").textContent = "含移動追蹤與 0.65R 延長賽狀態";
         $("main-thead").innerHTML = "<tr><th>幣種</th><th>策略</th><th>向</th><th class='r'>進場</th><th class='r'>標記</th><th class='r'>浮盈(U)</th><th class='r'>R</th><th>狀態</th></tr>";
         $("main-tbody").innerHTML = s.open_positions.length === 0
-          ? '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px;">目前空手（整點 1H 收盤自動掃描 37 幣）</td></tr>'
+          ? `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px;">目前空手（整點 1H 收盤自動掃描 ${s.tradable_count} 幣）</td></tr>`
           : s.open_positions.map((p) => {
               const cls = p.unrealized_usd >= 0 ? "c-green" : "c-rose";
               const stTag = p.timeout_extended ? '<span class="tag cyan">0.65R延長</span>' : (p.trail_active ? '<span class="tag ok">追蹤中</span>' : '<span class="tag">持有</span>');
@@ -563,6 +654,12 @@
     }
 
     document.addEventListener("click", (ev) => {
+      const tfTab = ev.target.closest("#curve-tf-tabs .tab-btn");
+      if (tfTab) {
+        activeCurveTf = tfTab.dataset.tf;
+        if (currentState) renderEquitySvg(currentState);
+        return;
+      }
       const tab = ev.target.closest("#main-tabs .tab-btn");
       if (tab) {
         tabUserPicked = true;
