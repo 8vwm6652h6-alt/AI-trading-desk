@@ -71,6 +71,13 @@
       font-size: 11.5px; font-weight: 700; border: 1px solid rgba(56, 189, 248, 0.35);
       background: rgba(56, 189, 248, 0.1); color: #7dd3fc;
     }
+    .bot-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+      font-size: 12px; font-weight: 700;
+    }
+    .bot-pill.ok { border: 1px solid rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.12); color: #4ade80; }
+    .bot-pill.warn { border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); color: #fbbf24; }
+    .bot-pill.bad { border: 1px solid rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.14); color: #fb7185; }
     .refresh-btn {
       width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border-soft);
       background: rgba(17, 24, 39, 0.9); color: var(--text); font-size: 15px; cursor: pointer;
@@ -147,6 +154,7 @@
         </div>
       </div>
       <div class="top-right">
+        <span id="bot-status-pill" class="bot-pill ok mono"><span id="bot-pill-dot" class="dot-live"></span><span id="bot-status-text">機器人狀態：檢查中</span></span>
         <span class="ro-pill">🛡️ 唯讀模式 · Read-Only</span>
         <div id="hero-ret-badge" class="hero-badge mono">+0.00% (+0 U)</div>
         <button id="btn-refresh" class="refresh-btn" type="button" aria-label="立即更新">↻</button>
@@ -478,17 +486,52 @@
       const anom = s.anomaly_stats || {};
 
       $("hdr-title").textContent = `AI Trading 實盤看板 · Binance ${s.env}`;
+      const keepaliveSec = Number(s.keepalive_interval_sec || 3600);
+      const pushSec = Number(s.push_interval_sec || 300);
+      const hasOpen = (s.open_positions || []).length > 0;
       const snapAgeSec = s.last_heartbeat_ms ? Math.max(0, Math.round((Date.now() - s.last_heartbeat_ms) / 1000)) : null;
+      const ageLabel = (sec) => {
+        if (sec < 60) return `${sec}秒前`;
+        if (sec < 3600) return `${Math.floor(sec / 60)}分前`;
+        return `${Math.floor(sec / 3600)}小時${Math.floor((sec % 3600) / 60)}分前`;
+      };
+      const fmtClockTw = (ms) => fmtTw(ms).slice(11, 16);
       const dot = $("hb-dot");
-      if (snapAgeSec !== null && snapAgeSec <= 420) {
+      const botPill = $("bot-status-pill");
+      const botDot = $("bot-pill-dot");
+      const botText = $("bot-status-text");
+      if (s.bot_online !== false && snapAgeSec !== null && snapAgeSec <= keepaliveSec + 600) {
+        if (s.dispatcher_paused) {
+          botPill.className = "bot-pill warn mono";
+          botDot.className = "dot-live warn";
+          botText.textContent = "機器人：運行中（已暫停開新倉）";
+        } else if (hasOpen) {
+          botPill.className = "bot-pill ok mono";
+          botDot.className = "dot-live";
+          botText.textContent = "機器人：正常運行（持倉監控中）";
+        } else {
+          botPill.className = "bot-pill ok mono";
+          botDot.className = "dot-live";
+          botText.textContent = "機器人：正常運行（空手待命中）";
+        }
         dot.className = "dot-live";
-        $("hb-text").textContent = `在線 (${Math.floor(snapAgeSec / 60)}m${snapAgeSec % 60}s 前同步)`;
-      } else if (snapAgeSec !== null) {
+        const nextMs = Number(s.last_heartbeat_ms) + (hasOpen ? pushSec : keepaliveSec) * 1000;
+        const modeHint = hasOpen ? "持倉5分同步" : "每小時保活";
+        $("hb-text").textContent = `上次同步 ${fmtClockTw(s.last_heartbeat_ms)}（${ageLabel(snapAgeSec)} · ${modeHint}，下輪約 ${fmtClockTw(nextMs)}）`;
+      } else if (s.bot_online !== false && snapAgeSec !== null && snapAgeSec <= keepaliveSec + 1800) {
+        botPill.className = "bot-pill warn mono";
+        botDot.className = "dot-live warn";
+        botText.textContent = "機器人：同步延遲（待確認）";
         dot.className = "dot-live warn";
-        $("hb-text").textContent = `上次同步 ${fmtTw(s.last_heartbeat_ms)}`;
+        $("hb-text").textContent = `上次同步 ${fmtTw(s.last_heartbeat_ms)}（已逾 ${Math.floor(snapAgeSec / 60)} 分未同步）`;
       } else {
+        botPill.className = "bot-pill bad mono";
+        botDot.className = "dot-live bad";
+        botText.textContent = "機器人：疑似離線／當機";
         dot.className = "dot-live bad";
-        $("hb-text").textContent = "尚無同步資料";
+        $("hb-text").textContent = snapAgeSec !== null
+          ? `最後心跳 ${fmtTw(s.last_heartbeat_ms)}（已中斷 ${Math.floor(snapAgeSec / 60)} 分，請檢查本機或 TG 告警）`
+          : "尚無心跳資料";
       }
 
       const onCount = s.strategies.filter((x) => x.enabled && x.weight > 0).length;
@@ -673,6 +716,8 @@
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) loadState(false);
     });
+    window.addEventListener("focus", () => loadState(false));
+    window.addEventListener("pageshow", () => loadState(false));
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
