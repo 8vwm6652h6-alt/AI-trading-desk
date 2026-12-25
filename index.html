@@ -620,7 +620,8 @@
               if (e.event === "ENTRY" || e.event === "EXIT") tc = "tag ok";
               else if (e.event === "RISK_REJECT" || e.event === "AUDIT_REJECT") tc = "tag amber";
               else if (e.event === "ANOMALY_BLOCK" || e.event === "ORDER_ERROR") tc = "tag bad";
-              const reasonLabel = e.reason_cn ? `${e.reason_cn} (${e.reason})` : e.reason;
+              const reasonTag = e.reason === "EARLY_STALE_EXIT" ? "Early" : (e.reason === "STALE_EXIT" ? "Momentum" : e.reason);
+              const reasonLabel = e.reason_cn ? `${e.reason_cn} (${reasonTag})` : e.reason;
               const detail = reasonLabel || (e.event === "SL_UPDATE" && e.old_sl !== undefined ? `SL ${e.old_sl} → ${e.new_sl}` : (e.pnl_r !== undefined ? `${e.pnl_r}R` : "—"));
               return `<tr>
                 <td style="color:var(--muted);">${e.ts_tw || fmtUtcStrToTw(e.ts)}</td>
