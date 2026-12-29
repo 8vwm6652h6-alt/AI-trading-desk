@@ -800,7 +800,7 @@
           if (saved) {
             await tryUnlock(saved, false);
             if (manual && currentState) toast("已更新最新加密快照");
-          } else {
+          } else if ($("lock-overlay").style.display !== "flex") {
             showLockScreen("");
           }
           return;
